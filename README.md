@@ -7,6 +7,7 @@ Category: backend. Status: live.
 ## Install
 
 ```sh
+go env -w GOPRIVATE=github.com/Herrscherd/*
 go get github.com/Herrscherd/herrscher-pixellab-backend
 ```
 
