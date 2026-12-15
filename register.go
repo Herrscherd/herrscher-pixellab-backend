@@ -13,10 +13,12 @@ func init() {
 	texts := newMessages()
 	contracts.Register(contracts.Plugin{
 		Manifest: contracts.Manifest{
-			Kind:     backendKind,
-			Category: contracts.CategoryBackend,
-			Status:   contracts.StatusLive,
-			Config:   settingDeclarations(),
+			Kind:        backendKind,
+			DisplayName: "PixelLab",
+			Logo:        "pixellab",
+			Category:    contracts.CategoryBackend,
+			Status:      contracts.StatusLive,
+			Config:      settingDeclarations(),
 			Capabilities: contracts.Capabilities{
 				Gate:    contracts.GrainNone,
 				GateWhy: "PixelLab exposes no permission hook",

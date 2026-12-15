@@ -112,3 +112,16 @@ func TestCatalogPassesTheHouseCheck(t *testing.T) {
 	}
 	i18ntest.Check(t, sources)
 }
+
+func TestManifestDeclaresDisplayIdentity(t *testing.T) {
+	for _, p := range contracts.Default.Backends() {
+		if p.Manifest.Kind != "pixellab" {
+			continue
+		}
+		if p.Manifest.DisplayName != "PixelLab" || p.Manifest.Logo != "pixellab" {
+			t.Fatalf("display identity = %q/%q, want PixelLab/pixellab", p.Manifest.DisplayName, p.Manifest.Logo)
+		}
+		return
+	}
+	t.Fatal("pixellab did not self-register into contracts.Default")
+}
