@@ -33,5 +33,6 @@ func init() {
 		},
 		Probe:   prober{}.probe,
 		Catalog: localeRoot{},
+		UI:      uiFolder{},
 	})
 }
