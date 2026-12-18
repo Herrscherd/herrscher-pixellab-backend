@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/Herrscherd/herrscher-contracts v0.90.0
+	github.com/Herrscherd/herrscher-contracts v0.94.0
 	github.com/coder/websocket v1.8.15
 )
 
