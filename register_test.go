@@ -9,13 +9,14 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/i18n"
 	"github.com/Herrscherd/herrscher-contracts/i18n/i18ntest"
+	"github.com/Herrscherd/herrscher-contracts/plugin"
 )
 
 func TestRegisterDeclaresABackend(t *testing.T) {
-	var found *contracts.Plugin
-	for _, plugin := range contracts.Default.Backends() {
-		if plugin.Manifest.Kind == backendKind {
-			found = &plugin
+	var found *plugin.Plugin
+	for _, declared := range plugin.Default.Backends() {
+		if declared.Manifest.Kind == backendKind {
+			found = &declared
 		}
 	}
 	if found == nil {
@@ -114,7 +115,7 @@ func TestCatalogPassesTheHouseCheck(t *testing.T) {
 }
 
 func TestManifestDeclaresDisplayIdentity(t *testing.T) {
-	for _, p := range contracts.Default.Backends() {
+	for _, p := range plugin.Default.Backends() {
 		if p.Manifest.Kind != "pixellab" {
 			continue
 		}
@@ -123,5 +124,5 @@ func TestManifestDeclaresDisplayIdentity(t *testing.T) {
 		}
 		return
 	}
-	t.Fatal("pixellab did not self-register into contracts.Default")
+	t.Fatal("pixellab did not self-register into plugin.Default")
 }

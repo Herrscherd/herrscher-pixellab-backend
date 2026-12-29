@@ -20,8 +20,10 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/coder/websocket"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/backend"
 )
 
 type fakeCall struct {
@@ -114,18 +116,18 @@ func errorMessage(reason string) string {
 	return fmt.Sprintf(`{"error":%q}`, reason)
 }
 
-func respondWith(t *testing.T, backend *Backend, content string, attachments []string) (string, error) {
+func respondWith(t *testing.T, engine *Backend, content string, attachments []string) (string, error) {
 	t.Helper()
-	return backend.Respond(t.Context(), contracts.Prompt{Content: content, Attachments: attachments, Outbox: t.TempDir()}, nil)
+	return engine.Respond(t.Context(), contracts.Prompt{Content: content, Attachments: attachments, Outbox: t.TempDir()}, nil)
 }
 
 func TestRespondWritesThePNGAndReplies(t *testing.T) {
-	backend, _, _ := startFake(t, func(string, string) []string {
+	engine, _, _ := startFake(t, func(string, string) []string {
 		return []string{`{"type":"tool","progress":0.5}`, finalMessage(2, 2, 255)}
 	})
-	var events []contracts.BackendEvent
+	var events []backend.Event
 	outbox := t.TempDir()
-	reply, err := backend.Respond(t.Context(), contracts.Prompt{Content: "--size 2 red square", Outbox: outbox}, func(event contracts.BackendEvent) {
+	reply, err := engine.Respond(t.Context(), contracts.Prompt{Content: "--size 2 red square", Outbox: outbox}, func(event backend.Event) {
 		events = append(events, event)
 	})
 	if err != nil {
@@ -134,11 +136,11 @@ func TestRespondWritesThePNGAndReplies(t *testing.T) {
 	if reply != "1 image ready" {
 		t.Fatalf("reply = %q, want %q", reply, "1 image ready")
 	}
-	files := backend.TakeFiles()
+	files := engine.TakeFiles()
 	if len(files) != 1 || files[0].Name != "pixellab-01.png" || files[0].ContentType != "image/png" {
 		t.Fatalf("files = %+v, want one pixellab-01.png", files)
 	}
-	if again := backend.TakeFiles(); len(again) != 0 {
+	if again := engine.TakeFiles(); len(again) != 0 {
 		t.Fatalf("second TakeFiles = %+v, want none", again)
 	}
 	if len(events) != 1 || events[0].Kind != progressKind || events[0].Detail != "50% generated" {
@@ -158,8 +160,8 @@ func TestRespondWritesThePNGAndReplies(t *testing.T) {
 }
 
 func TestRespondSendsOneSeedPerImage(t *testing.T) {
-	backend, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
-	if _, err := respondWith(t, backend, "--size 2 --n 2 --seed 10 tree", nil); err != nil {
+	engine, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
+	if _, err := respondWith(t, engine, "--size 2 --n 2 --seed 10 tree", nil); err != nil {
 		t.Fatal(err)
 	}
 	calls := fake.recorded()
@@ -180,8 +182,8 @@ func TestSlowAccountSwitchesAndStaysOut(t *testing.T) {
 		}
 		return []string{finalMessage(2, 2, 1)}
 	})
-	backend := build(first, second)
-	if _, err := respondWith(t, backend, "--size 2 --n 2 tree", nil); err != nil {
+	engine := build(first, second)
+	if _, err := respondWith(t, engine, "--size 2 --n 2 tree", nil); err != nil {
 		t.Fatal(err)
 	}
 	var secrets []string
@@ -202,8 +204,8 @@ func TestFailingAccountIsSkippedForTheTurn(t *testing.T) {
 		}
 		return []string{finalMessage(2, 2, 1)}
 	})
-	backend := build(first, second)
-	if _, err := respondWith(t, backend, "--size 2 --n 2 tree", nil); err != nil {
+	engine := build(first, second)
+	if _, err := respondWith(t, engine, "--size 2 --n 2 tree", nil); err != nil {
 		t.Fatal(err)
 	}
 	if calls := fake.recorded(); len(calls) != 3 {
@@ -212,10 +214,10 @@ func TestFailingAccountIsSkippedForTheTurn(t *testing.T) {
 }
 
 func TestSingleAccountRidesTheSlowQueue(t *testing.T) {
-	backend, _, _ := startFake(t, func(string, string) []string {
+	engine, _, _ := startFake(t, func(string, string) []string {
 		return []string{slowMessage(), finalMessage(2, 2, 1)}
 	})
-	reply, err := respondWith(t, backend, "--size 2 tree", nil)
+	reply, err := respondWith(t, engine, "--size 2 tree", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,11 +238,11 @@ func TestSlowQueueRideRedactsTheSecret(t *testing.T) {
 		}
 		return []string{errorMessage("refused " + secret)}
 	})
-	backend := build(
+	engine := build(
 		account{secret: secret, version: "0.4.120", tier: 1},
 		account{secret: "account-b-secret", version: "0.4.120", tier: 1},
 	)
-	_, err := respondWith(t, backend, "--size 2 tree", nil)
+	_, err := respondWith(t, engine, "--size 2 tree", nil)
 	if !errors.Is(err, ErrServer) {
 		t.Fatalf("error = %v, want ErrServer from the slow queue ride", err)
 	}
@@ -258,11 +260,11 @@ func TestNoAccountDeliveringReturnsNoDelivery(t *testing.T) {
 	_, _, build := startFake(t, func(_, _ string) []string {
 		return []string{errorMessage("unauthorized")}
 	})
-	backend := build(
+	engine := build(
 		account{secret: "account-a-secret", version: "0.4.120", tier: 1},
 		account{secret: "account-b-secret", version: "0.4.120", tier: 1},
 	)
-	_, err := respondWith(t, backend, "--size 2 tree", nil)
+	_, err := respondWith(t, engine, "--size 2 tree", nil)
 	if !errors.Is(err, ErrNoDelivery) {
 		t.Fatalf("error = %v, want ErrNoDelivery", err)
 	}
@@ -272,7 +274,7 @@ func TestNoAccountDeliveringReturnsNoDelivery(t *testing.T) {
 }
 
 func TestProgressIsEmittedOnlyWhenItChanges(t *testing.T) {
-	backend, _, _ := startFake(t, func(string, string) []string {
+	engine, _, _ := startFake(t, func(string, string) []string {
 		return []string{
 			`{"type":"tool","progress":0.5}`,
 			`{"type":"tool","progress":0.5}`,
@@ -282,7 +284,7 @@ func TestProgressIsEmittedOnlyWhenItChanges(t *testing.T) {
 		}
 	})
 	var details []string
-	_, err := backend.Respond(t.Context(), contracts.Prompt{Content: "--size 2 tree", Outbox: t.TempDir()}, func(event contracts.BackendEvent) {
+	_, err := engine.Respond(t.Context(), contracts.Prompt{Content: "--size 2 tree", Outbox: t.TempDir()}, func(event backend.Event) {
 		details = append(details, event.Detail)
 	})
 	if err != nil {
@@ -312,9 +314,9 @@ func TestWriteImageDoesNotFollowALink(t *testing.T) {
 	if err := os.Symlink(victim, filepath.Join(outbox, "pixellab-01.png")); err != nil {
 		t.Fatal(err)
 	}
-	backend := &Backend{}
+	engine := &Backend{}
 	frame := wireImage{Base64: base64.StdEncoding.EncodeToString(make([]byte, 4)), Width: 1, Height: 1}
-	if _, err := backend.writeImage(outbox, 1, frame); !errors.Is(err, os.ErrExist) {
+	if _, err := engine.writeImage(outbox, 1, frame); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("error = %v, want os.ErrExist for a planted link", err)
 	}
 	if _, err := os.Stat(victim); !errors.Is(err, os.ErrNotExist) {
@@ -324,8 +326,8 @@ func TestWriteImageDoesNotFollowALink(t *testing.T) {
 
 func TestEditModeSendsTheAttachment(t *testing.T) {
 	path := writePNG(t, 2, 2)
-	backend, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
-	if _, err := respondWith(t, backend, "--mode edit make it blue", []string{path}); err != nil {
+	engine, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
+	if _, err := respondWith(t, engine, "--mode edit make it blue", []string{path}); err != nil {
 		t.Fatal(err)
 	}
 	calls := fake.recorded()
@@ -340,8 +342,8 @@ func TestEditModeSendsTheAttachment(t *testing.T) {
 
 func TestNewModeRejectsAttachments(t *testing.T) {
 	path := writePNG(t, 2, 2)
-	backend, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
-	_, err := respondWith(t, backend, "--size 2 tree", []string{path})
+	engine, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
+	_, err := respondWith(t, engine, "--size 2 tree", []string{path})
 	if !errors.Is(err, ErrInvalidAttachment) {
 		t.Fatalf("error = %v, want ErrInvalidAttachment", err)
 	}
@@ -352,27 +354,27 @@ func TestNewModeRejectsAttachments(t *testing.T) {
 
 func TestAttachmentSizeMustMatchTheRequest(t *testing.T) {
 	path := writePNG(t, 2, 2)
-	backend, _, _ := startFake(t, func(string, string) []string { return []string{finalMessage(4, 4, 1)} })
-	_, err := respondWith(t, backend, "--mode edit --size 4 make it blue", []string{path})
+	engine, _, _ := startFake(t, func(string, string) []string { return []string{finalMessage(4, 4, 1)} })
+	_, err := respondWith(t, engine, "--mode edit --size 4 make it blue", []string{path})
 	if !errors.Is(err, ErrInvalidAttachment) {
 		t.Fatalf("error = %v, want ErrInvalidAttachment", err)
 	}
 }
 
 func TestRespondNeedsAnOutbox(t *testing.T) {
-	backend, _, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
-	_, err := backend.Respond(t.Context(), contracts.Prompt{Content: "--size 2 tree"}, nil)
+	engine, _, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
+	_, err := engine.Respond(t.Context(), contracts.Prompt{Content: "--size 2 tree"}, nil)
 	if !errors.Is(err, ErrNoOutbox) {
 		t.Fatalf("error = %v, want ErrNoOutbox", err)
 	}
 }
 
 func TestRespondWaitsForItsTurnOrItsContext(t *testing.T) {
-	backend, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
-	backend.turn <- struct{}{}
+	engine, fake, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
+	engine.turn <- struct{}{}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := backend.Respond(ctx, contracts.Prompt{Content: "--size 2 tree", Outbox: t.TempDir()}, nil)
+	_, err := engine.Respond(ctx, contracts.Prompt{Content: "--size 2 tree", Outbox: t.TempDir()}, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
@@ -383,13 +385,13 @@ func TestRespondWaitsForItsTurnOrItsContext(t *testing.T) {
 
 func TestTurnTimeoutBoundsTheWholeTurn(t *testing.T) {
 	release := make(chan struct{})
-	backend, _, _ := startFake(t, func(string, string) []string {
+	engine, _, _ := startFake(t, func(string, string) []string {
 		<-release
 		return []string{finalMessage(2, 2, 1)}
 	})
 	t.Cleanup(func() { close(release) })
-	backend.settings.turnTimeout = 50 * time.Millisecond
-	_, err := respondWith(t, backend, "--size 2 tree", nil)
+	engine.settings.turnTimeout = 50 * time.Millisecond
+	_, err := respondWith(t, engine, "--size 2 tree", nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
 	}
@@ -397,8 +399,8 @@ func TestTurnTimeoutBoundsTheWholeTurn(t *testing.T) {
 
 func TestInvalidOutboxWritesNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
-	backend, _, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
-	_, err := backend.Respond(t.Context(), contracts.Prompt{Content: "--size 2 tree", Outbox: "relative-outbox"}, nil)
+	engine, _, _ := startFake(t, func(string, string) []string { return []string{finalMessage(2, 2, 1)} })
+	_, err := engine.Respond(t.Context(), contracts.Prompt{Content: "--size 2 tree", Outbox: "relative-outbox"}, nil)
 	if !errors.Is(err, contracts.ErrInvalidOutboundFile) {
 		t.Fatalf("error = %v, want contracts.ErrInvalidOutboundFile", err)
 	}
@@ -412,19 +414,19 @@ func TestInvalidOutboxWritesNothing(t *testing.T) {
 }
 
 func TestRedactHidesSecrets(t *testing.T) {
-	backend := &Backend{accounts: []account{{secret: "hidden-value"}}}
-	err := backend.redact(errors.New("refused hidden-value today"))
+	engine := &Backend{accounts: []account{{secret: "hidden-value"}}}
+	err := engine.redact(errors.New("refused hidden-value today"))
 	if strings.Contains(err.Error(), "hidden-value") {
 		t.Fatalf("redacted error still shows the secret: %v", err)
 	}
-	if backend.redact(nil) != nil {
+	if engine.redact(nil) != nil {
 		t.Fatal("redact(nil) is not nil")
 	}
 }
 
 func TestRedactKeepsTheSentinelAndDropsTheCause(t *testing.T) {
-	backend := &Backend{accounts: []account{{secret: "hidden-value"}}}
-	redactedErr := backend.redact(fmt.Errorf("%w: refused hidden-value: %w", ErrServer, errors.New("hidden-value again")))
+	engine := &Backend{accounts: []account{{secret: "hidden-value"}}}
+	redactedErr := engine.redact(fmt.Errorf("%w: refused hidden-value: %w", ErrServer, errors.New("hidden-value again")))
 	if !errors.Is(redactedErr, ErrServer) {
 		t.Fatalf("redacted error lost ErrServer: %v", redactedErr)
 	}
