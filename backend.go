@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/backend"
 	"github.com/Herrscherd/herrscher-contracts/i18n"
 )
 
@@ -57,7 +58,7 @@ func newBackend(cfg contracts.PluginConfig, texts *messages) (*Backend, error) {
 }
 
 // Respond generates the images a prompt asks for and writes them to its outbox.
-func (b *Backend) Respond(ctx context.Context, prompt contracts.Prompt, onEvent func(contracts.BackendEvent)) (string, error) {
+func (b *Backend) Respond(ctx context.Context, prompt contracts.Prompt, onEvent func(backend.Event)) (string, error) {
 	select {
 	case b.turn <- struct{}{}:
 	case <-ctx.Done():
@@ -128,14 +129,14 @@ func (b *Backend) baseSeed(opts options) (int64, error) {
 	return randomSeed()
 }
 
-func (b *Backend) progressSink(onEvent func(contracts.BackendEvent), lang i18n.Language) func(int) {
+func (b *Backend) progressSink(onEvent func(backend.Event), lang i18n.Language) func(int) {
 	last := -1
 	return func(percent int) {
 		if onEvent == nil || percent == last {
 			return
 		}
 		last = percent
-		onEvent(contracts.BackendEvent{
+		onEvent(backend.Event{
 			Kind:   progressKind,
 			Tool:   progressTool,
 			Detail: b.texts.render(lang, progressPercent, map[string]any{"Percent": percent}),

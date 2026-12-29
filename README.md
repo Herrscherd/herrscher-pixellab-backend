@@ -11,7 +11,7 @@ go env -w GOPRIVATE=github.com/Herrscherd/*
 go get github.com/Herrscherd/herrscher-pixellab-backend
 ```
 
-The module registers itself with `contracts.Register` in its `init`, under the kind `pixellab`. Herrscher picks it up by importing the module in its plugin list.
+The module registers itself with `plugin.Register` in its `init`, under the kind `pixellab`. Herrscher picks it up by importing the module in its plugin list.
 
 ## Herrscher configuration
 
